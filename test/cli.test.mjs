@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -13,7 +13,7 @@ const run = (...args) => spawnSync(process.execPath, [cli, ...args], { encoding:
 test('cli: --help lists every command and exits 0', () => {
   const r = run('--help');
   assert.equal(r.status, 0);
-  for (const c of ['audit', 'scaffold', 'labels', 'bots', 'bots-policy', 'scan', 'file-issues', 'pr-queue', 'merge-chain']) {
+  for (const c of ['audit', 'scaffold', 'labels', 'bots', 'bots-policy', 'scan', 'file-issues', 'pr-queue', 'merge-chain', 'calendar']) {
     assert.match(r.stdout, new RegExp(`\\n  ${c} `));
   }
 });
@@ -25,7 +25,7 @@ test('cli: unknown command exits 2', () => {
 });
 
 test('cli: every command forwards --help to its script', () => {
-  for (const c of ['audit', 'scaffold', 'labels', 'bots', 'bots-policy', 'scan', 'file-issues', 'pr-queue', 'merge-chain']) {
+  for (const c of ['audit', 'scaffold', 'labels', 'bots', 'bots-policy', 'scan', 'file-issues', 'pr-queue', 'merge-chain', 'calendar']) {
     const r = run(c, '--help');
     assert.equal(r.status, 0, `${c} --help: ${r.stderr}`);
   }
@@ -55,6 +55,39 @@ test('audit rejects a missing or unsupported theme', () => {
     assert.equal(result.status, 2);
     assert.match(result.stderr, /--theme must be dark or light/);
     assert.match(result.stderr, /Usage:/);
+  }
+});
+
+test('file-issues rejects unknown flags and missing --repo value before doing any work', () => {
+  const typo = run('file-issues', 'issues.json', '--crete');
+  assert.equal(typo.status, 2);
+  assert.match(typo.stderr, /Unknown argument: --crete/);
+  assert.match(typo.stderr, /Usage:/);
+
+  for (const extra of [[], ['--create']]) {
+    const missing = run('file-issues', 'issues.json', '--repo', ...extra);
+    assert.equal(missing.status, 2);
+    assert.match(missing.stderr, /Missing value for --repo/);
+    assert.match(missing.stderr, /Usage:/);
+  }
+});
+
+test('audit rejects a missing or invalid --sample value before any network call', () => {
+  for (const values of [[], ['abc'], ['0'], ['-5'], ['1.5'], ['101'], ['500']]) {
+    const result = run('audit', '--sample', ...values);
+    assert.equal(result.status, 2, JSON.stringify(values));
+    assert.match(result.stderr, /--sample must be a whole number from 1 to 100/);
+    assert.match(result.stderr, /Usage:.*--sample 1-100/);
+  }
+});
+
+test('audit accepts boundary --sample values 1 and 100 offline', (t) => {
+  const example = fileURLToPath(new URL('../examples/magnet-repo', import.meta.url));
+  for (const value of ['1', '100']) {
+    const dir = mkdtempSync(join(tmpdir(), 'cm-sample-'));
+    t.after(() => rmSync(dir, { recursive: true, force: true }));
+    const result = run('audit', example, '--offline', '--sample', value, '--out', join(dir, 'report'));
+    assert.equal(result.status, 0, result.stderr);
   }
 });
 
