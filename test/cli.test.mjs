@@ -5,6 +5,7 @@ import { mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { normalizeAuditArgs } from '../bin/args.mjs';
 
 const cli = fileURLToPath(new URL('../bin/cli.mjs', import.meta.url));
 const run = (...args) => spawnSync(process.execPath, [cli, ...args], { encoding: 'utf8' });
@@ -55,4 +56,26 @@ test('audit rejects a missing or unsupported theme', () => {
     assert.match(result.stderr, /--theme must be dark or light/);
     assert.match(result.stderr, /Usage:/);
   }
+});
+
+test('cli: normalizeAuditArgs skips value-taking flags before rewriting owner/name', () => {
+  assert.deepEqual(normalizeAuditArgs(['--theme', 'light', 'owner/repo'], () => false), [
+    '--theme',
+    'light',
+    '--repo',
+    'owner/repo',
+  ]);
+  assert.deepEqual(normalizeAuditArgs(['--out', 'my-org/report', 'owner/repo'], () => false), [
+    '--out',
+    'my-org/report',
+    '--repo',
+    'owner/repo',
+  ]);
+  assert.deepEqual(normalizeAuditArgs(['--name', 'acme/app', 'owner/repo'], () => false), [
+    '--name',
+    'acme/app',
+    '--repo',
+    'owner/repo',
+  ]);
+  assert.deepEqual(normalizeAuditArgs(['local/dir'], (p) => p === 'local/dir'), ['local/dir']);
 });
